@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tank</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eef1f5;--fg:#1a2230;--track:#d8dee8;--knob:#1f6feb;--btn:#c7d0de;--btnfg:#1a2230;--on:#f2b705;--mid:#9aa6b8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161c;--fg:#e8edf2;--track:#1f2630;--knob:#3ea6ff;--btn:#2b3442;--btnfg:#ffffff;--on:#f5c518;--mid:#3a4656}}
+:root[data-theme="dark"]{--bg:#12161c;--fg:#e8edf2;--track:#1f2630;--knob:#3ea6ff;--btn:#2b3442;--btnfg:#ffffff;--on:#f5c518;--mid:#3a4656}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;overflow:hidden;touch-action:none}
+.wrap{display:flex;height:100%;align-items:center;justify-content:space-around;padding:10px}
+.col{display:flex;flex-direction:column;align-items:center;gap:8px}
+.track{position:relative;width:90px;height:66vh;max-height:420px;background:var(--track);border-radius:45px;touch-action:none}
+.mid{position:absolute;left:10%;right:10%;top:50%;height:2px;background:var(--mid)}
+.knob{position:absolute;left:5px;width:80px;height:80px;margin-top:-40px;border-radius:50%;background:var(--knob);top:50%}
+.val{font-size:22px;font-weight:600;min-height:28px}
+.center{display:flex;flex-direction:column;align-items:center;gap:14px}
+button{font-size:18px;padding:14px 22px;border:0;border-radius:12px;background:var(--btn);color:var(--btnfg)}
+button.on{background:var(--on);color:#000}
+input[type=color]{width:80px;height:50px;border:0;background:none;padding:0}
+#st{font-size:13px;opacity:.7;text-align:center;max-width:180px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="col"><div class="val" id="vL">0</div>
+    <div class="track" id="L"><div class="mid"></div><div class="knob"></div></div>
+    <div>Levý</div></div>
+  <div class="center">
+    <button id="conn">Připojit</button>
+    <button id="btn">Světla</button>
+    <input type="color" id="col" value="#ffffff">
+    <button id="stop">Stop</button>
+    <div id="st">nepřipojeno</div>
+  </div>
+  <div class="col"><div class="val" id="vR">0</div>
+    <div class="track" id="R"><div class="mid"></div><div class="knob"></div></div>
+    <div>Pravý</div></div>
+</div>
+<script>
+const SVC="7a1f0001-5b3c-4f5e-9a10-7a6e5a1c0001", CHR="7a1f0002-5b3c-4f5e-9a10-7a6e5a1c0001";
+const STEP=10;
+let ch=null, busy=false, led=0, rgb=[255,255,255], vals={L:0,R:0};
+const st=t=>document.getElementById("st").textContent=t;
+
+document.getElementById("conn").onclick=async()=>{
+  if(!navigator.bluetooth){st("Tenhle prohlížeč Bluetooth nepodporuje. Použij Chrome (Android) nebo Bluefy (iPhone).");return;}
+  try{
+    st("hledám…");
+    const dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+    dev.addEventListener("gattserverdisconnected",()=>{ch=null;st("odpojeno");});
+    const srv=await dev.gatt.connect();
+    const sv=await srv.getPrimaryService(SVC);
+    ch=await sv.getCharacteristic(CHR);
+    st("připojeno");
+  }catch(e){st("chyba: "+e.message);}
+};
+
+setInterval(async()=>{
+  if(!ch||busy)return;
+  busy=true;
+  try{await ch.writeValueWithoutResponse(new Uint8Array([vals.L&255,vals.R&255,led,rgb[0],rgb[1],rgb[2]]));}catch(e){}
+  busy=false;
+},80);
+
+function slider(id){
+  const tr=document.getElementById(id), kn=tr.querySelector(".knob"), lab=document.getElementById("v"+id);
+  let on=false;
+  const show=v=>{const h=tr.clientHeight;kn.style.top=(h/2-(v/100)*(h/2-40))+"px";lab.textContent=v;};
+  const upd=e=>{
+    const r=tr.getBoundingClientRect(), half=r.height/2-40;
+    let v=((r.top+r.height/2)-e.clientY)/half*100;
+    v=Math.max(-100,Math.min(100,v));
+    v=Math.round(v/STEP)*STEP; if(Math.abs(v)<STEP)v=0;
+    vals[id]=v;show(v);
+  };
+  tr.addEventListener("pointerdown",e=>{on=true;tr.setPointerCapture(e.pointerId);upd(e);});
+  tr.addEventListener("pointermove",e=>{if(on)upd(e);});
+  const end=()=>{on=false;vals[id]=0;show(0);};
+  tr.addEventListener("pointerup",end);
+  tr.addEventListener("pointercancel",end);
+  show(0);
+}
+slider("L");slider("R");
+
+const btn=document.getElementById("btn");
+btn.onclick=()=>{led=led?0:1;btn.classList.toggle("on",!!led);};
+document.getElementById("col").oninput=e=>{
+  const v=parseInt(e.target.value.slice(1),16);
+  rgb=[(v>>16)&255,(v>>8)&255,v&255];
+};
+document.getElementById("stop").onclick=()=>{
+  vals.L=0;vals.R=0;
+  document.querySelectorAll(".knob").forEach(k=>k.style.top="50%");
+  document.getElementById("vL").textContent=0;document.getElementById("vR").textContent=0;
+};
+</script>
+</body>
+</html>
